@@ -1,0 +1,52 @@
+name: Deploy to Local Server
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # 允许手动触发
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Stop existing containers
+        run: docker-compose -f docker-compose.local.yml down --remove-orphans
+        continue-on-error: true
+
+      - name: Build and start containers
+        run: docker-compose -f docker-compose.local.yml up -d --build
+
+      - name: Wait for services to be healthy
+        run: |
+          echo "Waiting for services to become healthy..."
+          $timeout = 120
+          $interval = 5
+          $elapsed = 0
+          while ($elapsed -lt $timeout) {
+            $healthy = docker-compose -f docker-compose.local.yml ps | Select-String "healthy"
+            if ($healthy) {
+              echo "Services are healthy!"
+              exit 0
+            }
+            Start-Sleep -Seconds $interval
+            $elapsed += $interval
+            echo "Waiting... ($elapsed/$timeout seconds)"
+          }
+          echo "Timeout waiting for services to be healthy"
+          exit 1
+        shell: pwsh
+
+      - name: Verify deployment
+        run: |
+          $response = Invoke-WebRequest -Uri "http://localhost:8000/health" -UseBasicParsing -ErrorAction Stop
+          if ($response.StatusCode -eq 200) {
+            echo "Deployment verified successfully!"
+          } else {
+            echo "Health check failed with status: $($response.StatusCode)"
+            exit 1
+          }
+        shell: pwsh
