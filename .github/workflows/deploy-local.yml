@@ -10,19 +10,19 @@ jobs:
     runs-on: self-hosted
     defaults:
       run:
-        shell: bash
+        shell: powershell
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Generate .env file from secret
+        env:
+          ENV_CONTENT: ${{ secrets.ENV_FILE }}
         run: |
-          # 直接将 secret 内容写入 .env 文件
-          cat << 'EOF' > .env
-          ${{ secrets.ENV_FILE }}
-          EOF
-          echo ".env file generated successfully"
+          # 使用环境变量避免 YAML 解析问题
+          [System.IO.File]::WriteAllText(".env", $env:ENV_CONTENT, [System.Text.UTF8Encoding]::new($false))
+          Write-Host ".env file generated successfully"
 
       - name: Stop existing containers
         run: docker-compose -f docker-compose.local.yml down --remove-orphans
@@ -33,28 +33,34 @@ jobs:
 
       - name: Wait for services to be healthy
         run: |
-          echo "Waiting for services to become healthy..."
-          timeout=120
-          interval=5
-          elapsed=0
-          while [ $elapsed -lt $timeout ]; do
-            if docker-compose -f docker-compose.local.yml ps | grep -q "healthy"; then
-              echo "Services are healthy!"
+          Write-Host "Waiting for services to become healthy..."
+          $timeout = 120
+          $interval = 5
+          $elapsed = 0
+          while ($elapsed -lt $timeout) {
+            $status = docker-compose -f docker-compose.local.yml ps
+            if ($status -match "healthy") {
+              Write-Host "Services are healthy!"
               exit 0
-            fi
-            sleep $interval
-            elapsed=$((elapsed + interval))
-            echo "Waiting... ($elapsed/$timeout seconds)"
-          done
-          echo "Timeout waiting for services to be healthy"
+            }
+            Start-Sleep -Seconds $interval
+            $elapsed += $interval
+            Write-Host "Waiting... ($elapsed/$timeout seconds)"
+          }
+          Write-Host "Timeout waiting for services to be healthy"
           exit 1
 
       - name: Verify deployment
         run: |
-          response=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health)
-          if [ "$response" = "200" ]; then
-            echo "Deployment verified successfully!"
-          else
-            echo "Health check failed with status: $response"
+          try {
+            $response = Invoke-WebRequest -Uri "http://localhost:8000/health" -UseBasicParsing -ErrorAction Stop
+            if ($response.StatusCode -eq 200) {
+              Write-Host "Deployment verified successfully!"
+            } else {
+              Write-Host "Health check failed with status: $($response.StatusCode)"
+              exit 1
+            }
+          } catch {
+            Write-Host "Health check failed: $_"
             exit 1
-          fi
+          }
