@@ -249,11 +249,42 @@ AUTH_TOKEN=your_auth_token
 
 由于数据卷 `gemini-balance-1_mysql_data` 已存在于目标服务器，只需在 `docker-compose.local.yml` 中声明为 `external: true` 即可复用。
 
-### 安全建议
+### 环境变量管理 (GitHub Secrets)
 
-1. `.env` 文件不应提交到 Git，只在服务器上手动配置
-2. 考虑使用 GitHub Secrets 存储敏感信息
-3. 限制 Runner 的网络访问权限
+本项目使用 GitHub Secrets 集中管理 `.env` 文件内容，部署时自动生成。
+
+#### 配置步骤
+
+1. **打开仓库设置**: GitHub 仓库 → Settings → Secrets and variables → Actions
+2. **创建 Secret**: 点击 "New repository secret"
+3. **名称**: `ENV_FILE`
+4. **内容**: 粘贴完整的 `.env` 文件内容（参考 `.env.production.example`）
+
+#### 工作原理
+
+```mermaid
+flowchart LR
+    A[GitHub Secrets<br/>ENV_FILE] --> B[Workflow Step<br/>Generate .env]
+    B --> C[.env 文件<br/>Runner 工作目录]
+    C --> D[docker-compose up<br/>读取 .env]
+    D --> E[容器启动]
+```
+
+部署时，Workflow 会自动：
+1. 从 `secrets.ENV_FILE` 读取完整 `.env` 内容
+2. 写入到工作目录的 `.env` 文件
+3. `docker-compose` 读取该文件启动服务
+
+#### 注意事项
+
+- **不要用引号包裹整体** —— 直接粘贴 `.env` 内容即可
+- **更新配置**: 修改 GitHub Secret 后，手动触发 workflow 或推送代码即可生效
+- **安全性**: Secret 内容不会在 Actions 日志中显示
+
+### 其他安全建议
+
+1. 限制 Runner 的网络访问权限
+2. 定期轮换 API Keys 和 Tokens
 
 ## 回滚方案
 
